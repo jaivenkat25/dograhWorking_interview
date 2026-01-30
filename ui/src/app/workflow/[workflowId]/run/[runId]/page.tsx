@@ -1,0 +1,304 @@
+'use client';
+
+import { Check, Copy, ExternalLink, FileText, Video } from 'lucide-react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+
+import BrowserCall from '@/app/workflow/[workflowId]/run/[runId]/BrowserCall';
+import { RealtimeFeedback, WorkflowRunLogs } from '@/app/workflow/[workflowId]/run/[runId]/components/RealtimeFeedback';
+import WorkflowLayout from '@/app/workflow/WorkflowLayout';
+import { getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet } from '@/client/sdk.gen';
+import { MediaPreviewButtons, MediaPreviewDialog } from '@/components/MediaPreviewDialog';
+import { OnboardingTooltip } from '@/components/onboarding/OnboardingTooltip';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useOnboarding } from '@/context/OnboardingContext';
+import { useAuth } from '@/lib/auth';
+import { downloadFile } from '@/lib/files';
+
+interface WorkflowRunResponse {
+    is_completed: boolean;
+    transcript_url: string | null;
+    recording_url: string | null;
+    initial_context: Record<string, string | number | boolean | object> | null;
+    gathered_context: Record<string, string | number | boolean | object> | null;
+    logs: WorkflowRunLogs | null;
+}
+
+function ContextDisplay({ title, context }: { title: string; context: Record<string, string | number | boolean | object> | null }) {
+    const [copied, setCopied] = useState(false);
+
+    const handleCopy = () => {
+        if (!context) return;
+        navigator.clipboard.writeText(JSON.stringify(context, null, 2));
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+    };
+
+    if (!context || Object.keys(context).length === 0) {
+        return (
+            <Card className="border-border">
+                <CardHeader className="pb-2">
+                    <CardTitle className="text-lg">{title}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <p className="text-sm text-muted-foreground">No data available</p>
+                </CardContent>
+            </Card>
+        );
+    }
+
+    return (
+        <Card className="border-border">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-lg">{title}</CardTitle>
+                <Button variant="ghost" size="sm" onClick={handleCopy} className="gap-2">
+                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    {copied ? 'Copied' : 'Copy'}
+                </Button>
+            </CardHeader>
+            <CardContent>
+                <pre className="text-sm bg-muted p-3 rounded-md overflow-auto max-h-64">
+                    {JSON.stringify(context, null, 2)}
+                </pre>
+            </CardContent>
+        </Card>
+    );
+}
+
+
+export default function WorkflowRunPage() {
+    const params = useParams();
+    const [isLoading, setIsLoading] = useState(true);
+    const auth = useAuth();
+    const [workflowRun, setWorkflowRun] = useState<WorkflowRunResponse | null>(null);
+    const [accessToken, setAccessToken] = useState<string | null>(null);
+    const { hasSeenTooltip, markTooltipSeen } = useOnboarding();
+    const customizeButtonRef = useRef<HTMLButtonElement>(null);
+
+    // Redirect if not authenticated
+    useEffect(() => {
+        if (!auth.loading && !auth.isAuthenticated) {
+            auth.redirectToLogin();
+        }
+    }, [auth]);
+
+    // Get access token
+    useEffect(() => {
+        if (auth.isAuthenticated && !auth.loading) {
+            auth.getAccessToken().then(setAccessToken);
+        }
+    }, [auth]);
+
+    const { openAudioModal, openTranscriptModal, dialog } = MediaPreviewDialog({ accessToken });
+
+    useEffect(() => {
+        const fetchWorkflowRun = async () => {
+            if (!auth.isAuthenticated || auth.loading) return;
+
+            setIsLoading(true);
+            const token = await auth.getAccessToken();
+            const workflowId = params.workflowId;
+            const runId = params.runId;
+            const response = await getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
+                path: {
+                    workflow_id: Number(workflowId),
+                    run_id: Number(runId),
+                },
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                },
+            });
+            setIsLoading(false);
+            setWorkflowRun({
+                is_completed: response.data?.is_completed ?? false,
+                transcript_url: response.data?.transcript_url ?? null,
+                recording_url: response.data?.recording_url ?? null,
+                initial_context: response.data?.initial_context as Record<string, string> | null ?? null,
+                gathered_context: response.data?.gathered_context as Record<string, string> | null ?? null,
+                logs: response.data?.logs as WorkflowRunLogs | null ?? null,
+            });
+        };
+        fetchWorkflowRun();
+    }, [params.workflowId, params.runId, auth]);
+
+    let returnValue = null;
+
+    if (isLoading) {
+        returnValue = (
+            <div className="h-full flex items-center justify-center">
+                <div className="w-full max-w-4xl p-6">
+                    <Card>
+                        <CardHeader>
+                            <Skeleton className="h-6 w-48" />
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <Skeleton className="h-4 w-full" />
+                            <Skeleton className="h-4 w-3/4" />
+                            <Skeleton className="h-4 w-1/2" />
+                        </CardContent>
+                        <CardFooter className="flex gap-4">
+                            <Skeleton className="h-10 w-32" />
+                            <Skeleton className="h-10 w-32" />
+                        </CardFooter>
+                    </Card>
+                </div>
+            </div>
+        );
+    }
+    else if (workflowRun?.is_completed) {
+        returnValue = (
+            <div className="flex h-full w-full">
+                {/* Main content - 2/3 width */}
+                <div className="w-2/3 h-full flex items-center justify-center overflow-y-auto">
+                    <div className="w-full max-w-4xl space-y-6 p-6">
+                    <Card className="border-border">
+                        <CardHeader className="flex flex-row items-center justify-between">
+                            <div className="flex items-center gap-4">
+                                <CardTitle className="text-2xl">Agent Run Completed</CardTitle>
+                                <div className="h-8 w-8 bg-emerald-500/20 rounded-full flex items-center justify-center">
+                                    <svg className="h-5 w-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+                                    </svg>
+                                </div>
+                            </div>
+                            <Link href={`/workflow/${params.workflowId}`}>
+                                <Button
+                                    ref={customizeButtonRef}
+                                    className="gap-2"
+                                    onClick={() => {
+                                        if (!hasSeenTooltip('customize_workflow')) {
+                                            markTooltipSeen('customize_workflow');
+                                        }
+                                    }}
+                                >
+                                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                    </svg>
+                                    Customize Agent
+                                </Button>
+                            </Link>
+                        </CardHeader>
+                        <CardContent>
+                            <p className="text-muted-foreground mb-8">Your voice agent run has been completed successfully. You can preview or download the transcript and recording.</p>
+
+                            <div className="flex flex-wrap gap-4">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-sm text-muted-foreground">Preview:</span>
+                                    <MediaPreviewButtons
+                                        recordingUrl={workflowRun?.recording_url}
+                                        transcriptUrl={workflowRun?.transcript_url}
+                                        runId={Number(params.runId)}
+                                        onOpenAudio={openAudioModal}
+                                        onOpenTranscript={openTranscriptModal}
+                                    />
+                                </div>
+                                <div className="flex items-center gap-2 border-l border-border pl-4">
+                                    <span className="text-sm text-muted-foreground">Download:</span>
+                                    <Button
+                                        onClick={() => downloadFile(workflowRun?.transcript_url, accessToken!)}
+                                        disabled={!workflowRun?.transcript_url || !accessToken}
+                                        size="sm"
+                                        className="gap-2"
+                                    >
+                                        <FileText className="h-4 w-4" />
+                                        Transcript
+                                    </Button>
+                                    <Button
+                                        onClick={() => downloadFile(workflowRun?.recording_url, accessToken!)}
+                                        disabled={!workflowRun?.recording_url || !accessToken}
+                                        size="sm"
+                                        className="gap-2"
+                                    >
+                                        <Video className="h-4 w-4" />
+                                        Recording
+                                    </Button>
+                                </div>
+                                {workflowRun?.gathered_context?.trace_url && (
+                                    <div className="flex items-center gap-2 border-l border-border pl-4">
+                                        <span className="text-sm text-muted-foreground">Trace:</span>
+                                        <Button
+                                            asChild
+                                            size="sm"
+                                            variant="outline"
+                                            className="gap-2"
+                                        >
+                                            <a
+                                                href={String(workflowRun.gathered_context.trace_url)}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                <ExternalLink className="h-4 w-4" />
+                                                View Trace
+                                            </a>
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                        <div className="grid gap-6 md:grid-cols-2">
+                            <ContextDisplay
+                                title="Initial Context"
+                                context={workflowRun?.initial_context}
+                            />
+                            <ContextDisplay
+                                title="Gathered Context"
+                                context={workflowRun?.gathered_context}
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                {/* Transcript panel - 1/3 width */}
+                <div className="w-1/3 h-full shrink-0">
+                    <RealtimeFeedback mode="historical" logs={workflowRun?.logs} />
+                </div>
+            </div>
+        );
+    }
+    else {
+        returnValue =
+            <div className="h-full flex items-center justify-center">
+                <BrowserCall
+                    workflowId={Number(params.workflowId)}
+                    workflowRunId={Number(params.runId)}
+                    accessToken={accessToken}
+                    initialContextVariables={
+                        workflowRun?.initial_context
+                            ? Object.fromEntries(
+                                Object.entries(workflowRun.initial_context).map(([key, value]) => [
+                                    key,
+                                    typeof value === 'object' && value !== null
+                                        ? JSON.stringify(value)
+                                        : String(value)
+                                ])
+                            )
+                            : null
+                    }
+                />
+            </div>
+    }
+
+    return (
+        <WorkflowLayout>
+            {returnValue}
+            {dialog}
+
+            {/* Onboarding Tooltip for Customize Workflow */}
+            {workflowRun?.is_completed && (
+                <OnboardingTooltip
+                    title='Customize Your Workflow'
+                    targetRef={customizeButtonRef}
+                    message="Edit your workflow to adjust the voice agent's behavior, add new steps, or modify the conversation flow."
+                    onDismiss={() => markTooltipSeen('customize_workflow')}
+                    showNext={false}
+                    isVisible={!hasSeenTooltip('customize_workflow')}
+                />
+            )}
+        </WorkflowLayout>
+    );
+}

@@ -1,0 +1,39 @@
+__pycache__
+.DS_Store
+.env
+.env.test
+
+# logs and run directory on production
+/logs/
+/run/
+infrastructure/
+nginx/
+prd/
+.vercel
+
+venv/
+.venv/
+# Node
+node_modules/
+
+# Python
+venv/
+.venv/
+__pycache__/
+
+# Env
+.env
+
+# Build
+dist/
+build/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+venv311/
+venv/
+.venv/
+__pycache__/
