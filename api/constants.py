@@ -29,6 +29,12 @@ DEPLOYMENT_MODE = os.getenv("DEPLOYMENT_MODE", "oss")
 DOGRAH_MPS_SECRET_KEY = os.getenv("DOGRAH_MPS_SECRET_KEY", None)
 MPS_API_URL = os.getenv("MPS_API_URL", "https://services.dograh.com")
 
+# Custom Self-Hosted Service URLs
+# These point to your GPU-hosted LLM, TTS, and STT services
+CUSTOM_LLM_URL = os.getenv("CUSTOM_LLM_URL", "http://41.138.66.130:17285")  # Your LLM service (OpenAI-compatible) - HTTP is correct for LLM
+CUSTOM_TTS_URL = os.getenv("CUSTOM_TTS_URL", "ws://41.138.66.130:17120/tts/stream")  # Your TTS service - WebSocket!
+CUSTOM_STT_URL = os.getenv("CUSTOM_STT_URL", "ws://41.138.66.130:17152/stream")  # Your STT service - WebSocket!
+
 # Storage Configuration
 ENABLE_AWS_S3 = os.getenv("ENABLE_AWS_S3", "false").lower() == "true"
 

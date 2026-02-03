@@ -3,10 +3,13 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException
 from loguru import logger
 
-from api.constants import MPS_API_URL
+from api.constants import MPS_API_URL, CUSTOM_LLM_URL, CUSTOM_STT_URL, CUSTOM_TTS_URL
 from api.services.configuration.registry import ServiceProviders
 from pipecat.services.azure.llm import AzureLLMService
 from pipecat.services.cartesia.stt import CartesiaSTTService
+from pipecat.services.custom.llm import CustomLLMService
+from pipecat.services.custom.stt import CustomSTTService
+from pipecat.services.custom.tts import CustomTTSService
 from pipecat.services.deepgram.stt import DeepgramSTTService, LiveOptions
 from pipecat.services.deepgram.tts import DeepgramTTSService
 from pipecat.services.dograh.llm import DograhLLMService
@@ -101,6 +104,24 @@ def create_stt_service(user_config):
                 operating_point=operating_point,
             ),
         )
+    elif user_config.stt.provider == ServiceProviders.CUSTOM.value:
+        # Custom self-hosted STT service
+        # Use base_url from user config if provided, otherwise use environment variable
+        base_url = getattr(user_config.stt, "base_url", None) or CUSTOM_STT_URL
+        # Convert HTTP to WebSocket URL if needed
+        if base_url.startswith("http://"):
+            base_url = base_url.replace("http://", "ws://")
+        elif base_url.startswith("https://"):
+            base_url = base_url.replace("https://", "wss://")
+        
+        language = getattr(user_config.stt, "language", None) or "en"
+        return CustomSTTService(
+            base_url=base_url,
+            api_key=user_config.stt.api_key,
+            model=user_config.stt.model,
+            language=language,
+            send_config=False,  # LuxTTS/Whisper simple servers don't expect config
+        )
     else:
         raise HTTPException(
             status_code=400, detail=f"Invalid STT provider {user_config.stt.provider}"
@@ -184,6 +205,27 @@ def create_tts_service(user_config, audio_config: "AudioConfig"):
             params=SarvamTTSService.InputParams(language=pipecat_language),
             text_filters=[xml_function_tag_filter],
         )
+    elif user_config.tts.provider == ServiceProviders.CUSTOM.value:
+        # Custom self-hosted TTS service
+        # Use base_url from user config if provided, otherwise use environment variable
+        base_url = getattr(user_config.tts, "base_url", None) or CUSTOM_TTS_URL
+        # Convert HTTP to WebSocket URL if needed
+        if base_url.startswith("http://"):
+            base_url = base_url.replace("http://", "ws://")
+        elif base_url.startswith("https://"):
+            base_url = base_url.replace("https://", "wss://")
+        
+        speed = getattr(user_config.tts, "speed", 1.0)
+        return CustomTTSService(
+            base_url=base_url,
+            api_key=user_config.tts.api_key,
+            model=user_config.tts.model,
+            voice=user_config.tts.voice,
+            sample_rate=16000,  # LuxTTS outputs 16kHz audio
+            params=CustomTTSService.InputParams(speed=speed),
+            text_filters=[xml_function_tag_filter],
+            send_config=False,  # LuxTTS server sends "ready" without expecting config
+        )
     else:
         raise HTTPException(
             status_code=400, detail=f"Invalid TTS provider {user_config.tts.provider}"
@@ -240,6 +282,20 @@ def create_llm_service(user_config):
             base_url=f"{MPS_API_URL}/api/v1/llm",
             api_key=user_config.llm.api_key,
             model=model,
+        )
+    elif user_config.llm.provider == ServiceProviders.CUSTOM.value:
+        # Custom self-hosted LLM service (OpenAI-compatible)
+        # Use base_url from user config if provided, otherwise use environment variable
+        base_url = getattr(user_config.llm, "base_url", None) or CUSTOM_LLM_URL
+        # Ensure base_url ends with /v1 for OpenAI compatibility
+        if not base_url.endswith("/v1") and "/v1" not in base_url:
+            base_url = f"{base_url.rstrip('/')}/v1"
+        
+        return CustomLLMService(
+            base_url=base_url,
+            api_key=user_config.llm.api_key or "not-needed",
+            model=model,
+            params=OpenAILLMService.InputParams(temperature=0.1),
         )
     else:
         raise HTTPException(status_code=400, detail="Invalid LLM provider")

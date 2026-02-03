@@ -150,7 +150,8 @@ class LoopTalkPipelineBuilder:
         # Create pipeline task with unique conversation ID for tracing
         conversation_id = f"{test_session_id}-{role}-{agent_id}"
         task = create_pipeline_task(pipeline, conversation_id, audio_config)
-
+        from pipecat.frames.frames import StartFrame
+        task.push_frame(StartFrame())
         # Set the task on the engine
         engine.set_task(task)
 

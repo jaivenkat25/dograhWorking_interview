@@ -23,6 +23,7 @@ class ServiceProviders(str, Enum):
     DOGRAH = "dograh"
     SARVAM = "sarvam"
     SPEECHMATICS = "speechmatics"
+    CUSTOM = "custom"  # Self-hosted LLM/STT/TTS services
 
 
 class BaseServiceConfiguration(BaseModel):
@@ -34,6 +35,7 @@ class BaseServiceConfiguration(BaseModel):
         ServiceProviders.GOOGLE,
         ServiceProviders.AZURE,
         ServiceProviders.DOGRAH,
+        ServiceProviders.CUSTOM,
         # ServiceProviders.SARVAM,
     ]
     api_key: str
@@ -179,6 +181,20 @@ class DograhLLMService(BaseLLMConfiguration):
     api_key: str
 
 
+# Custom (Self-hosted) LLM Service
+CUSTOM_LLM_MODELS = ["default", "custom-model"]
+
+
+@register_llm
+class CustomLLMService(BaseLLMConfiguration):
+    provider: Literal[ServiceProviders.CUSTOM] = ServiceProviders.CUSTOM
+    model: str = Field(
+        default="default", json_schema_extra={"examples": CUSTOM_LLM_MODELS}
+    )
+    api_key: str = Field(default="", description="API key for custom LLM (optional if not required)")
+    base_url: str = Field(default="", description="Base URL for custom LLM service (e.g., http://gpu-host:8000)")
+
+
 LLMConfig = Annotated[
     Union[
         OpenAILLMService,
@@ -186,6 +202,7 @@ LLMConfig = Annotated[
         GoogleLLMService,
         AzureLLMService,
         DograhLLMService,
+        CustomLLMService,
     ],
     Field(discriminator="provider"),
 ]
@@ -255,6 +272,23 @@ class DograhTTSService(BaseTTSConfiguration):
     api_key: str
 
 
+# Custom (Self-hosted) TTS Service
+CUSTOM_TTS_MODELS = ["default", "custom-model"]
+CUSTOM_TTS_VOICES = ["default", "custom-voice"]
+
+
+@register_tts
+class CustomTTSConfiguration(BaseTTSConfiguration):
+    provider: Literal[ServiceProviders.CUSTOM] = ServiceProviders.CUSTOM
+    model: str = Field(
+        default="default", json_schema_extra={"examples": CUSTOM_TTS_MODELS}
+    )
+    voice: str = Field(default="default", json_schema_extra={"examples": CUSTOM_TTS_VOICES})
+    speed: float = Field(default=1.0, ge=0.5, le=2.0, description="Speed of the voice")
+    api_key: str = Field(default="", description="API key for custom TTS (optional if not required)")
+    base_url: str = Field(default="", description="Base URL for custom TTS service (e.g., http://gpu-host:9000)")
+
+
 SARVAM_TTS_MODELS = ["bulbul:v2", "bulbul:v3"]
 SARVAM_VOICES = ["anushka", "manisha", "vidya", "arya", "abhilash", "karun", "hitesh"]
 SARVAM_LANGUAGES = [
@@ -293,6 +327,7 @@ TTSConfig = Annotated[
         ElevenlabsTTSConfiguration,
         DograhTTSService,
         SarvamTTSConfiguration,
+        CustomTTSConfiguration,
     ],
     Field(discriminator="provider"),
 ]
@@ -415,6 +450,37 @@ class DograhSTTService(BaseSTTConfiguration):
     api_key: str
 
 
+# Custom (Self-hosted) STT Service
+CUSTOM_STT_MODELS = ["default", "custom-model"]
+CUSTOM_STT_LANGUAGES = [
+    "multi",
+    "en",
+    "en-US",
+    "en-GB",
+    "en-IN",
+    "es",
+    "fr",
+    "de",
+    "hi",
+    "ja",
+    "ko",
+    "zh-CN",
+]
+
+
+@register_stt
+class CustomSTTConfiguration(BaseSTTConfiguration):
+    provider: Literal[ServiceProviders.CUSTOM] = ServiceProviders.CUSTOM
+    model: str = Field(
+        default="default", json_schema_extra={"examples": CUSTOM_STT_MODELS}
+    )
+    language: str = Field(
+        default="en", json_schema_extra={"examples": CUSTOM_STT_LANGUAGES}
+    )
+    api_key: str = Field(default="", description="API key for custom STT (optional if not required)")
+    base_url: str = Field(default="", description="Base URL for custom STT service (e.g., http://gpu-host:9100)")
+
+
 # Sarvam STT Service
 SARVAM_STT_MODELS = ["saarika:v2.5", "saaras:v2"]
 
@@ -478,6 +544,7 @@ STTConfig = Annotated[
         DograhSTTService,
         SpeechmaticsSTTConfiguration,
         SarvamSTTConfiguration,
+        CustomSTTConfiguration,
     ],
     Field(discriminator="provider"),
 ]
